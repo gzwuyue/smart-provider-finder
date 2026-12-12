@@ -45,7 +45,7 @@ class ChatAgent:
                 req.soft_prefs[k] = v
         if req.red_flag or is_red_flag(user_text):
             req.red_flag = True
-            self.history.append({"role": "assistant", "content": EMERGENCY_MESSAGE})
+            self.history.pop()  # don't carry the emergency into later requests
             return Turn(EMERGENCY_MESSAGE, request=req, emergency=True)
         if req.clarifying_question and not req.specialties and not req.symptoms:
             self.history.append({"role": "assistant", "content": req.clarifying_question})

@@ -8,8 +8,8 @@ from .. import config
 from ..data import reference as R
 from ..data.schemas import MatchRequest, Patient
 
-INTAKE_SYSTEM = f"""You are the intake step of a provider-matching assistant. Read the conversation and call
-record_request with a structured version of what the patient wants, based ONLY on what they said.
+INTAKE_SYSTEM = f"""You are the intake step of a provider-matching assistant. Read the conversation and return a
+structured version of what the patient wants, based ONLY on what they said.
 
 Rules:
 - specialties must come from this list: {sorted(R.SPECIALTIES)}. Map symptoms to the 1-3 most appropriate specialties
@@ -22,39 +22,37 @@ Rules:
 - The latest message may refine earlier ones (e.g. "make it a woman", "closer to me"): output the full merged request.
 You are not giving medical advice."""
 
-TOOL_REQUEST = {
-    "name": "record_request",
-    "description": "Record the structured patient request.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "symptoms": {"type": "array", "items": {"type": "string"}},
-            "specialties": {"type": "array", "items": {"type": "string"}},
-            "urgency": {"type": "string", "enum": ["routine", "soon", "urgent", "emergency"]},
-            "max_distance_miles": {"type": ["number", "null"]},
-            "location_city": {"type": ["string", "null"]},
-            "telehealth_ok": {"type": "boolean"},
-            "hard_prefs": {"type": "object", "properties": {"gender": {"enum": ["F", "M"]}, "language": {"type": "string"}, "race": {"type": "string"}}},
-            "soft_prefs": {"type": "object", "properties": {"gender": {"enum": ["F", "M"]}, "language": {"type": "string"}, "race": {"type": "string"}}},
-            "red_flag": {"type": "boolean"},
-            "clarifying_question": {"type": ["string", "null"]},
-        },
-        "required": ["symptoms", "specialties", "urgency"],
-    },
-}
+def _obj(props: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
-TOOL_EXPLAIN = {
-    "name": "write_explanations",
-    "description": "One short, patient-friendly explanation per provider.",
-    "input_schema": {
-        "type": "object",
-        "properties": {"items": {"type": "array", "items": {
-            "type": "object",
-            "properties": {"provider_id": {"type": "string"}, "explanation": {"type": "string"}},
-            "required": ["provider_id", "explanation"]}}},
-        "required": ["items"],
+
+def _nullable(kind: str) -> dict:
+    return {"anyOf": [{"type": kind}, {"type": "null"}]}
+
+
+_STR = {"type": "string"}
+_PREFS = _obj({"gender": {"type": "string", "enum": ["F", "M"]}, "language": _STR, "race": _STR}, [])
+
+REQUEST_SCHEMA = _obj(
+    {
+        "symptoms": {"type": "array", "items": _STR},
+        "specialties": {"type": "array", "items": _STR},
+        "urgency": {"type": "string", "enum": ["routine", "soon", "urgent", "emergency"]},
+        "max_distance_miles": _nullable("number"),
+        "location_city": _nullable("string"),
+        "telehealth_ok": {"type": "boolean"},
+        "hard_prefs": _PREFS,
+        "soft_prefs": _PREFS,
+        "red_flag": {"type": "boolean"},
+        "clarifying_question": _nullable("string"),
     },
-}
+    ["symptoms", "specialties", "urgency", "red_flag"],
+)
+
+EXPLAIN_SCHEMA = _obj(
+    {"items": {"type": "array", "items": _obj({"provider_id": _STR, "explanation": _STR}, ["provider_id", "explanation"])}},
+    ["items"],
+)
 
 
 def available() -> bool:
@@ -67,14 +65,21 @@ def _client():
     return anthropic.Anthropic()
 
 
+def _ask_json(system: str, messages: list[dict], schema: dict) -> dict:
+    """One call constrained to `schema` (structured outputs; forced tool_choice is rejected by current models)."""
+    resp = _client().beta.messages.create(
+        model=config.CLAUDE_MODEL, max_tokens=8000, system=system, messages=messages,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+        betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+    )
+    if resp.stop_reason in ("refusal", "max_tokens"):
+        raise RuntimeError(f"Claude stopped early: {resp.stop_reason}")
+    return json.loads(next(b.text for b in resp.content if b.type == "text"))
+
+
 def claude_intake(history: list[dict], patient: Patient) -> MatchRequest:
     """history: [{'role': 'user'|'assistant', 'content': str}, ...]"""
-    resp = _client().messages.create(
-        model=config.CLAUDE_MODEL, max_tokens=800, system=INTAKE_SYSTEM,
-        tools=[TOOL_REQUEST], tool_choice={"type": "tool", "name": "record_request"},
-        messages=[{"role": h["role"], "content": h["content"]} for h in history],
-    )
-    data = next(b.input for b in resp.content if b.type == "tool_use")
+    data = _ask_json(INTAKE_SYSTEM, [{"role": h["role"], "content": h["content"]} for h in history], REQUEST_SCHEMA)
     req = MatchRequest(raw_text=" ".join(h["content"] for h in history if h["role"] == "user"))
     req.symptoms = [str(s) for s in data.get("symptoms", [])]
     req.specialties = [s for s in data.get("specialties", []) if s in R.SPECIALTIES]
@@ -99,11 +104,6 @@ def claude_explain(ranked: list, reasons_by_id: dict[str, list[str]], req: Match
         "Patient request: " + req.raw_text + "\n\nRanked providers with verified facts (use ONLY these facts, do not invent "
         "any detail, do not give medical advice, no more than 2 sentences each):\n" + json.dumps(facts, indent=1)
     )
-    resp = _client().messages.create(
-        model=config.CLAUDE_MODEL, max_tokens=1500,
-        system="You write short, plain-language reasons why each provider fits the patient. Be factual and neutral.",
-        tools=[TOOL_EXPLAIN], tool_choice={"type": "tool", "name": "write_explanations"},
-        messages=[{"role": "user", "content": prompt}],
-    )
-    data = next(b.input for b in resp.content if b.type == "tool_use")
+    data = _ask_json("You write short, plain-language reasons why each provider fits the patient. Be factual and neutral.",
+                     [{"role": "user", "content": prompt}], EXPLAIN_SCHEMA)
     return {i["provider_id"]: i["explanation"] for i in data.get("items", [])}

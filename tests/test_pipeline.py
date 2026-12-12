@@ -67,6 +67,14 @@ def test_red_flag_triage_and_chat_emergency(world):
     assert turn.emergency and not turn.ranked and "911" in turn.text
 
 
+def test_emergency_does_not_stick_to_next_message(world):
+    matcher, _, patients = world
+    agent = ChatAgent(matcher, patients[0], use_claude=False)
+    assert agent.send("I have chest pain and shortness of breath").emergency
+    turn = agent.send("I am having migraine")
+    assert not turn.emergency and turn.ranked
+
+
 def test_clarifying_question_when_vague(world):
     matcher, _, patients = world
     turn = ChatAgent(matcher, patients[0], use_claude=False).send("hello, I need help")

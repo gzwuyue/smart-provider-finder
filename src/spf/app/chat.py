@@ -10,10 +10,11 @@ import streamlit as st  # noqa: E402
 
 from spf.agent import claude_agent  # noqa: E402
 from spf.agent.chat import ChatAgent  # noqa: E402
+from spf.app import reviewer  # noqa: E402
 from spf.feedback.store import FeedbackStore  # noqa: E402
 from spf.runtime import load_matcher  # noqa: E402
 
-st.set_page_config(page_title="Smart Provider Finder", page_icon="🩺", layout="centered")
+st.set_page_config(page_title="Smart Provider Finder", page_icon="🩺", layout="wide")
 
 
 @st.cache_resource
@@ -81,17 +82,24 @@ def _render_turn(i: int, turn):
                            disabled=(turn.request_id, p.id, ev) in done)
 
 
-for i, (role, content) in enumerate(st.session_state.log):
-    with st.chat_message(role):
-        if role == "user":
-            st.write(content)
-        else:
-            _render_turn(i, content)
+patient_tab, reviewer_tab = st.tabs(["Patient view", "Developer / reviewer view"])
 
-if prompt := st.chat_input("e.g. I have knee pain and want an orthopedist within 15 miles, preferably a woman"):
-    st.session_state.log.append(("user", prompt))
-    turn = st.session_state.agent.send(prompt)
-    if turn.request_id:
-        store.log_impressions(turn.request_id, patient.id, turn.ranked)
-    st.session_state.log.append(("assistant", turn))
-    st.rerun()
+with patient_tab:
+    for i, (role, content) in enumerate(st.session_state.log):
+        with st.chat_message(role):
+            if role == "user":
+                st.write(content)
+            else:
+                _render_turn(i, content)
+
+    if prompt := st.chat_input("e.g. I have knee pain and want an orthopedist within 15 miles, preferably a woman"):
+        st.session_state.log.append(("user", prompt))
+        turn = st.session_state.agent.send(prompt)
+        if turn.request_id:
+            store.log_impressions(turn.request_id, patient.id, turn.ranked)
+        st.session_state.log.append(("assistant", turn))
+        st.rerun()
+
+with reviewer_tab:
+    last = next((c for role, c in reversed(st.session_state.log) if role == "assistant"), None)
+    reviewer.render(matcher, patient, last)
