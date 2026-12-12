@@ -5,7 +5,7 @@ import numpy as np
 from ..features.builder import FEATURES
 
 DEFAULT_WEIGHTS = {
-    "sim_request": 3.0, "sim_patient": 1.0, "specialty_match": 2.0, "cond_volume": 0.4,
+    "sim_request": 3.0, "sim_patient": 1.0, "specialty_match": 5.0, "cond_volume": 0.4,
     "distance_norm": -1.5, "wait_days": -0.02, "urgent_wait": -0.02, "panel_open": 0.8,
     "complexity_gap": -0.8, "age_group_share": 0.8, "continuity": 1.0, "rating": 0.4,
     "years": 0.01, "pref_gender": 1.0, "pref_language": 1.0, "pref_race": 1.0, "telehealth_match": 0.2,

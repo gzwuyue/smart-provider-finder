@@ -33,6 +33,20 @@ def target_codes(patient: Patient, req: MatchRequest) -> set[str]:
     return codes
 
 
+SECONDARY_SPECIALTY_FIT = 0.4
+
+
+def specialty_fit(specialty: str, wanted: list[str]) -> float:
+    """1.0 for the first-choice specialty (`wanted` is ordered best first), lower for the others."""
+    if not wanted:
+        return 1.0
+    if specialty not in wanted:
+        return 0.0
+    first = wanted[0]
+    same_primary_care = first in R.PCP_SPECIALTIES and specialty in R.PCP_SPECIALTIES
+    return 1.0 if specialty == first or same_primary_care else SECONDARY_SPECIALTY_FIT
+
+
 def _pref(value: str | None, ok: bool) -> float:
     return 0.0 if not value else (1.0 if ok else -1.0)
 
@@ -52,7 +66,7 @@ def build_features(patient: Patient, req: MatchRequest, providers: list[Provider
         rows.append([
             sim_request[i],
             sim_patient[i],
-            1.0 if (not req.specialties or p.specialty in req.specialties) else 0.0,
+            specialty_fit(p.specialty, req.specialties),
             float(np.log1p(vol)),
             float(dist[i]),
             float(dist[i] / max_d),

@@ -21,7 +21,7 @@ def true_utility(X: np.ndarray) -> np.ndarray:
     f = lambda n: X[:, _I[n]]
     wait_pen = np.minimum(f("wait_days") / 30.0, 1.5) ** 1.5
     return (
-        2.0 * f("specialty_match") + 5.0 * f("sim_request") + 2.0 * f("sim_patient") + 0.5 * f("cond_volume")
+        5.0 * f("specialty_match") + 5.0 * f("sim_request") + 2.0 * f("sim_patient") + 0.5 * f("cond_volume")
         - 1.6 * np.clip(f("distance_norm"), 0, 3) ** 0.7
         - 1.0 * wait_pen - 0.08 * np.minimum(f("urgent_wait"), 60) / 3.0
         + 1.5 * f("continuity") - 2.0 * f("complexity_gap") ** 1.5 + 1.0 * f("age_group_share")

@@ -5,7 +5,7 @@ from spf.agent.chat import ChatAgent
 from spf.agent.triage import is_red_flag, keyword_intake
 from spf.data.schemas import MatchRequest
 from spf.eval.metrics import ndcg_at_k
-from spf.features.builder import FEATURES
+from spf.features.builder import FEATURES, specialty_fit
 from spf.feedback.simulator import grade, sample_request, true_utility
 from spf.retrieval.geo import haversine_miles
 from spf.retrieval.filters import distances
@@ -50,6 +50,13 @@ def test_features_shape_and_ranking_sorted(world):
     scores = [r.score for r in out]
     assert scores == sorted(scores, reverse=True)
     assert [r.rank for r in out] == list(range(1, len(out) + 1))
+
+
+def test_first_choice_specialty_counts_more(world):
+    assert specialty_fit("Rheumatology", ["Rheumatology", "Family Medicine"]) == 1.0
+    assert 0 < specialty_fit("Family Medicine", ["Rheumatology", "Family Medicine"]) < 1.0
+    assert specialty_fit("Internal Medicine", ["Family Medicine", "Internal Medicine"]) == 1.0
+    assert specialty_fit("Urology", ["Rheumatology"]) == 0.0
 
 
 def test_preferences_only_when_stated(world):
